@@ -38,7 +38,7 @@ jobs:
       - name: Apply video background, transparent overlay and random split engine
         shell: pwsh
         run: |
-          $featureOverlay = 'https://raw.githubusercontent.com/n4sr77/text-animator/76090e37614815d0f399e09532fe8c7e33085d65/source-overlay'
+          $featureOverlay = 'https://raw.githubusercontent.com/n4sr77/text-animator/48b7fe98bcd56c6b7f18142c0bdb51b34d9b6ffc/source-overlay'
           $compressed = 'source\apply_video_background_features.py.zlib.b64'
           Invoke-WebRequest -Uri "$featureOverlay/apply_video_background_features.py.zlib.b64" -OutFile $compressed
           Push-Location source
@@ -47,19 +47,15 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the video feature patch script.' }
             py -3.11 apply_video_background_features.py
             if ($LASTEXITCODE -ne 0) { throw 'Applying the video background and random split patch failed.' }
-            $videoUi = 'source\text_animator\video_background_ui.py'
-            $videoUiRaw = Get-Content -LiteralPath $videoUi -Raw
-            $oldBrowse = 'browse = ttk.Button(mode_row, text="Browse video…", command=lambda: _browse_video(app, app.batch_video_path_var))'
-            $newBrowse = 'browse = ttk.Button(mode_row, text="Browse video…", command=lambda: _browse_video(app, app.batch_video_path_var, folder=app.batch_video_mode_var.get().strip().lower() == "random"))'
-            if (!$videoUiRaw.Contains($oldBrowse)) { throw 'Random-folder browse UI patch anchor missing.' }
-            $videoUiRaw = $videoUiRaw.Replace($oldBrowse, $newBrowse)
-            Set-Content -LiteralPath $videoUi -Value $videoUiRaw -Encoding utf8
+            Invoke-WebRequest -Uri "$featureOverlay/patch_video_background_ui.py" -OutFile 'patch_video_background_ui.py'
+            py -3.11 patch_video_background_ui.py
+            if ($LASTEXITCODE -ne 0) { throw 'Video background UI compatibility patch failed.' }
           } finally { Pop-Location }
 
       - name: Apply six professional mood presets
         shell: pwsh
         run: |
-          $overlay = 'https://raw.githubusercontent.com/n4sr77/text-animator/76090e37614815d0f399e09532fe8c7e33085d65/source-overlay'
+          $overlay = 'https://raw.githubusercontent.com/n4sr77/text-animator/48b7fe98bcd56c6b7f18142c0bdb51b34d9b6ffc/source-overlay'
           New-Item -ItemType Directory -Force -Path 'source\text_animator\presets' | Out-Null
           Invoke-WebRequest -Uri "$overlay/text_animator/presets/mood.py" -OutFile 'source\text_animator\presets\mood.py'
           Invoke-WebRequest -Uri "$overlay/tests/test_mood_presets.py" -OutFile 'source\tests\test_mood_presets.py'
