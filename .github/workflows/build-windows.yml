@@ -39,7 +39,7 @@ jobs:
         shell: pwsh
         run: |
           $featureOverlay = 'https://raw.githubusercontent.com/n4sr77/text-animator/76090e37614815d0f399e09532fe8c7e33085d65/source-overlay'
-          $compressed = 'source\\apply_video_background_features.py.zlib.b64'
+          $compressed = 'source\apply_video_background_features.py.zlib.b64'
           Invoke-WebRequest -Uri "$featureOverlay/apply_video_background_features.py.zlib.b64" -OutFile $compressed
           Push-Location source
           try {
@@ -203,7 +203,7 @@ jobs:
       - name: Download and bundle 10 additional Latin font families
         shell: pwsh
         run: |
-          $fontDir = Join-Path $env:GITHUB_WORKSPACE 'source\\assets\\fonts'
+          $fontDir = Join-Path $env:GITHUB_WORKSPACE 'source\assets\fonts'
           $tempRoot = Join-Path $env:RUNNER_TEMP 'textanimator-latin-fonts'
           New-Item -ItemType Directory -Force -Path $fontDir, $tempRoot | Out-Null
           py -3.11 -m pip install --disable-pip-version-check fonttools brotli
@@ -225,9 +225,9 @@ jobs:
           foreach ($family in $families) {
             $encoded = [uri]::EscapeDataString($family.Css)
             $cssResponse = Invoke-WebRequest -Uri "https://fonts.googleapis.com/css2?family=$encoded&display=swap" -Headers @{ 'User-Agent' = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36' }
-            $latinFaces = [regex]::Matches($cssResponse.Content, '(?s)/\\*\\s*latin\\s*\\*/\\s*@font-face\\s*\\{(?<body>.*?)\\}')
+            $latinFaces = [regex]::Matches($cssResponse.Content, '(?s)/\*\s*latin\s*\*/\s*@font-face\s*\{(?<body>.*?)\}')
             if ($latinFaces.Count -eq 0) { throw "Google Fonts did not return a Latin font face for $($family.Name)." }
-            $fontUrl = [regex]::Match($latinFaces[$latinFaces.Count - 1].Groups['body'].Value, 'url\\((?<url>https://[^)]+)\\)')
+            $fontUrl = [regex]::Match($latinFaces[$latinFaces.Count - 1].Groups['body'].Value, 'url\((?<url>https://[^)]+)\)')
             if (!$fontUrl.Success) { throw "Could not find the WOFF2 URL for $($family.Name)." }
             $woff = Join-Path $tempRoot ($family.Name.Replace(' ', '') + '.woff2')
             $ttf = Join-Path $fontDir ($family.Name + '.ttf')
