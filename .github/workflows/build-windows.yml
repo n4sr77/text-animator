@@ -35,10 +35,24 @@ jobs:
           if (!(Test-Path 'source\prepare_windows.ps1')) { throw 'The ZIP must contain prepare_windows.ps1 at its root.' }
 
 
+      - name: Apply video background, transparent overlay and random split engine
+        shell: pwsh
+        run: |
+          $featureOverlay = 'https://raw.githubusercontent.com/n4sr77/text-animator/76090e37614815d0f399e09532fe8c7e33085d65/source-overlay'
+          $compressed = 'source\\apply_video_background_features.py.zlib.b64'
+          Invoke-WebRequest -Uri "$featureOverlay/apply_video_background_features.py.zlib.b64" -OutFile $compressed
+          Push-Location source
+          try {
+            py -3.11 -c "import base64,zlib,pathlib; src=pathlib.Path('apply_video_background_features.py.zlib.b64').read_bytes(); pathlib.Path('apply_video_background_features.py').write_bytes(zlib.decompress(base64.b64decode(src)))"
+            if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the video feature patch script.' }
+            py -3.11 apply_video_background_features.py
+            if ($LASTEXITCODE -ne 0) { throw 'Applying the video background and random split patch failed.' }
+          } finally { Pop-Location }
+
       - name: Apply six professional mood presets
         shell: pwsh
         run: |
-          $overlay = 'https://raw.githubusercontent.com/n4sr77/text-animator/82a755d204acc223d2245fe3947e850db1072044/source-overlay'
+          $overlay = 'https://raw.githubusercontent.com/n4sr77/text-animator/76090e37614815d0f399e09532fe8c7e33085d65/source-overlay'
           New-Item -ItemType Directory -Force -Path 'source\text_animator\presets' | Out-Null
           Invoke-WebRequest -Uri "$overlay/text_animator/presets/mood.py" -OutFile 'source\text_animator\presets\mood.py'
           Invoke-WebRequest -Uri "$overlay/tests/test_mood_presets.py" -OutFile 'source\tests\test_mood_presets.py'
@@ -67,6 +81,10 @@ jobs:
           Set-Content -LiteralPath $gui -Value $guiRaw -Encoding utf8
           if (!$guiRaw.Contains('from .batch_ui import install_batch_ui')) {
             Add-Content -LiteralPath $gui -Value "`r`nfrom .batch_ui import install_batch_ui as _install_batch_ui`r`n_install_batch_ui(TextAnimatorApp)" -Encoding utf8
+          }
+          $guiRaw = Get-Content -LiteralPath $gui -Raw
+          if (!$guiRaw.Contains('from .video_background_ui import install_video_background_ui')) {
+            Add-Content -LiteralPath $gui -Value "`r`nfrom .video_background_ui import install_video_background_ui as _install_video_background_ui`r`n_install_video_background_ui(TextAnimatorApp)`r`n" -Encoding utf8
           }
           $readme = 'source\README.md'
           if (Test-Path $readme) {
@@ -181,6 +199,56 @@ jobs:
           } finally { Pop-Location }
 
           Write-Host 'Arabic fonts are bundled and discoverable; their licenses are included.'
+
+      - name: Download and bundle 10 additional Latin font families
+        shell: pwsh
+        run: |
+          $fontDir = Join-Path $env:GITHUB_WORKSPACE 'source\\assets\\fonts'
+          $tempRoot = Join-Path $env:RUNNER_TEMP 'textanimator-latin-fonts'
+          New-Item -ItemType Directory -Force -Path $fontDir, $tempRoot | Out-Null
+          py -3.11 -m pip install --disable-pip-version-check fonttools brotli
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install build-only WOFF2 conversion tools.' }
+
+          $families = @(
+            @{ Name = 'Anton'; Css = 'Anton'; License = 'https://raw.githubusercontent.com/google/fonts/main/ofl/anton/OFL.txt'; LicenseName = 'Anton-OFL.txt' },
+            @{ Name = 'Bebas Neue'; Css = 'Bebas Neue'; License = 'https://raw.githubusercontent.com/google/fonts/main/ofl/bebasneue/OFL.txt'; LicenseName = 'BebasNeue-OFL.txt' },
+            @{ Name = 'Lato'; Css = 'Lato'; License = 'https://raw.githubusercontent.com/google/fonts/main/ofl/lato/OFL.txt'; LicenseName = 'Lato-OFL.txt' },
+            @{ Name = 'Open Sans'; Css = 'Open Sans'; License = 'https://raw.githubusercontent.com/google/fonts/main/ofl/opensans/OFL.txt'; LicenseName = 'OpenSans-OFL.txt' },
+            @{ Name = 'Raleway'; Css = 'Raleway'; License = 'https://raw.githubusercontent.com/google/fonts/main/ofl/raleway/OFL.txt'; LicenseName = 'Raleway-OFL.txt' },
+            @{ Name = 'Playfair Display'; Css = 'Playfair Display'; License = 'https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/OFL.txt'; LicenseName = 'PlayfairDisplay-OFL.txt' },
+            @{ Name = 'Merriweather'; Css = 'Merriweather'; License = 'https://raw.githubusercontent.com/google/fonts/main/ofl/merriweather/OFL.txt'; LicenseName = 'Merriweather-OFL.txt' },
+            @{ Name = 'Nunito Sans'; Css = 'Nunito Sans'; License = 'https://raw.githubusercontent.com/google/fonts/main/ofl/nunitosans/OFL.txt'; LicenseName = 'NunitoSans-OFL.txt' },
+            @{ Name = 'Ubuntu'; Css = 'Ubuntu'; License = 'https://raw.githubusercontent.com/google/fonts/main/ufl/ubuntu/LICENCE.txt'; LicenseName = 'Ubuntu-UFL.txt' },
+            @{ Name = 'Source Sans 3'; Css = 'Source Sans 3'; License = 'https://raw.githubusercontent.com/google/fonts/main/ofl/sourcesans3/OFL.txt'; LicenseName = 'SourceSans3-OFL.txt' }
+          )
+
+          foreach ($family in $families) {
+            $encoded = [uri]::EscapeDataString($family.Css)
+            $cssResponse = Invoke-WebRequest -Uri "https://fonts.googleapis.com/css2?family=$encoded&display=swap" -Headers @{ 'User-Agent' = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36' }
+            $latinFaces = [regex]::Matches($cssResponse.Content, '(?s)/\\*\\s*latin\\s*\\*/\\s*@font-face\\s*\\{(?<body>.*?)\\}')
+            if ($latinFaces.Count -eq 0) { throw "Google Fonts did not return a Latin font face for $($family.Name)." }
+            $fontUrl = [regex]::Match($latinFaces[$latinFaces.Count - 1].Groups['body'].Value, 'url\\((?<url>https://[^)]+)\\)')
+            if (!$fontUrl.Success) { throw "Could not find the WOFF2 URL for $($family.Name)." }
+            $woff = Join-Path $tempRoot ($family.Name.Replace(' ', '') + '.woff2')
+            $ttf = Join-Path $fontDir ($family.Name + '.ttf')
+            Invoke-WebRequest -Uri $fontUrl.Groups['url'].Value -OutFile $woff
+            py -3.11 -c "import sys; from fontTools.ttLib import TTFont; font=TTFont(sys.argv[1]); font.flavor=None; font.save(sys.argv[2])" $woff $ttf
+            if ($LASTEXITCODE -ne 0) { throw "WOFF2 to TTF conversion failed: $($family.Name)" }
+            $bytes = [System.IO.File]::ReadAllBytes($ttf)
+            $signature = [BitConverter]::ToString($bytes, 0, 4)
+            if ($bytes.Length -lt 10000 -or $signature -notin @('00-01-00-00', '4F-54-54-4F')) { throw "Invalid TTF output for $($family.Name): $($bytes.Length) bytes, $signature" }
+            $licensePath = Join-Path $fontDir $family.LicenseName
+            Invoke-WebRequest -Uri $family.License -OutFile $licensePath
+            if ((Get-Item $licensePath).Length -lt 1000) { throw "The font license is incomplete: $($family.Name)" }
+            Write-Host "Bundled $($family.Name): $($bytes.Length) bytes"
+          }
+
+          Push-Location source
+          try {
+            py -3.11 -c "from text_animator.fonts import discover_fonts; discover_fonts.cache_clear(); f=discover_fonts(); required=['Anton','Bebas Neue','Lato','Open Sans','Raleway','Playfair Display','Merriweather','Nunito Sans','Ubuntu','Source Sans 3']; missing=[n for n in required if n not in f]; print('Bundled fonts discovered:', list(f)); assert not missing, f'Missing Latin fonts: {missing}'; assert len(f) >= 13, f'Expected 13+ curated fonts, found {len(f)}'"
+            if ($LASTEXITCODE -ne 0) { throw 'Bundled Latin font discovery validation failed.' }
+          } finally { Pop-Location }
+          Write-Host 'All 10 additional Latin font families and their licenses are bundled.'
 
       - name: Diagnose packaged font discovery and build configuration
         shell: pwsh
@@ -341,7 +409,7 @@ jobs:
           body: |
             Windows x64 per-user installer for TextAnimator 3.2.0.
 
-            The installer includes the packaged Python runtime, dependencies, bundled Arabic-capable fonts, FFmpeg, and the Batch preview player. It installs under the current user's Local AppData folder and includes an uninstaller.
+            The installer includes the packaged Python runtime, dependencies, 10 additional Latin font families plus Arabic-capable fonts and licenses, FFmpeg, fixed/random video backgrounds, transparent animated text overlays, random video/audio split points, and the Batch preview player. It installs under the current user's Local AppData folder and includes an uninstaller.
           files: source/installer-output/TextAnimator-v3.2.0-Setup.exe
           fail_on_unmatched_files: true
           draft: false
