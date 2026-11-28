@@ -47,6 +47,13 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the video feature patch script.' }
             py -3.11 apply_video_background_features.py
             if ($LASTEXITCODE -ne 0) { throw 'Applying the video background and random split patch failed.' }
+            $videoUi = 'source\text_animator\video_background_ui.py'
+            $videoUiRaw = Get-Content -LiteralPath $videoUi -Raw
+            $oldBrowse = 'browse = ttk.Button(mode_row, text="Browse video…", command=lambda: _browse_video(app, app.batch_video_path_var))'
+            $newBrowse = 'browse = ttk.Button(mode_row, text="Browse video…", command=lambda: _browse_video(app, app.batch_video_path_var, folder=app.batch_video_mode_var.get().strip().lower() == "random"))'
+            if (!$videoUiRaw.Contains($oldBrowse)) { throw 'Random-folder browse UI patch anchor missing.' }
+            $videoUiRaw = $videoUiRaw.Replace($oldBrowse, $newBrowse)
+            Set-Content -LiteralPath $videoUi -Value $videoUiRaw -Encoding utf8
           } finally { Pop-Location }
 
       - name: Apply six professional mood presets
